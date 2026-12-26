@@ -24,10 +24,11 @@ class MobileAppBar extends StatelessWidget {
           children: [
             Text(
               '<Shubham/>',
-              style: GoogleFonts.spaceGrotesk(
+              style: TextStyle(
+                fontFamily: 'Brittany',
                 color: foreground,
-                fontSize: 22,
-                fontWeight: FontWeight.w600,
+                fontSize: 28,
+                fontWeight: FontWeight.w400,
               ),
             ),
             const SizedBox(height: 28),

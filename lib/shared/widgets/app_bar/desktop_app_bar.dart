@@ -33,9 +33,10 @@ class DesktopAppBar extends StatelessWidget {
             children: [
               Text(
                 '<Shubham/>',
-                style: GoogleFonts.spaceGrotesk(
-                  fontSize: 19,
-                  fontWeight: FontWeight.w600,
+                style: TextStyle(
+                  fontFamily: 'Brittany',
+                  fontSize: 30,
+                  fontWeight: FontWeight.w400,
                   color: foreground,
                 ),
               ),

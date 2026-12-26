@@ -1,4 +1,3 @@
-import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:portfolio/features/about/presentation/about_section.dart';
 import 'package:portfolio/features/contact/presentation/contact_section.dart';
@@ -51,9 +50,10 @@ class _PortfolioPageState extends State<PortfolioPage> {
                   backgroundColor: Theme.of(context).colorScheme.primary,
                   title: Text(
                     '<Shubham/>',
-                    style: GoogleFonts.spaceGrotesk(
-                      fontSize: 20,
-                      fontWeight: FontWeight.w600,
+                    style: TextStyle(
+                      fontFamily: 'Brittany',
+                      fontSize: 26,
+                      fontWeight: FontWeight.w400,
                       color: Theme.of(context).colorScheme.secondary,
                     ),
                   ),
