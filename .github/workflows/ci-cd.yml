@@ -100,10 +100,17 @@ jobs:
     permissions:
       contents: read
       pull-requests: write
+      statuses: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      # Checks from a workflow_dispatch run don't show on the PR, so report the
+      # result of the quality job, which this job depends on, as a status.
+      - run: |
+          gh api "repos/$GH_REPO/statuses/$GITHUB_SHA" -f state=success -f context="Analyze and test" \
+            -f description="CI/CD run on dev" -f target_url="$RUN_URL" --silent
       - run: |
           open=$(gh pr list --base main --head dev --state open --json url --jq '.[0].url // empty')
           ahead=$(gh api "repos/$GH_REPO/compare/main...dev" --jq .ahead_by)
