@@ -1,0 +1,370 @@
+name: Issue to dev
+
+# Turns an approved issue into a merged change on dev. See docs/automation.md.
+#
+# Only issues, labels and comments from the repository owner are acted on.
+# Claude never holds a token that can write to the repository: its jobs only
+# produce a patch, and the publish job, which runs no project code, pushes it.
+
+on:
+  issues:
+    types: [labeled]
+  issue_comment:
+    types: [created]
+
+permissions: {}
+
+env:
+  ISSUE: ${{ github.event.issue.number }}
+  OWNER: ${{ github.repository_owner }}
+  RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+  GH_REPO: ${{ github.repository }}
+
+jobs:
+  plan:
+    name: Plan
+    if: >-
+      github.event.sender.login == github.repository_owner &&
+      github.event.issue.user.login == github.repository_owner &&
+      !github.event.issue.pull_request &&
+      (
+        (github.event_name == 'issues' && github.event.label.name == 'start-dev') ||
+        (github.event_name == 'issue_comment' && contains(github.event.issue.labels.*.name, 'needs-input'))
+      )
+    concurrency: issue-plan-${{ github.event.issue.number }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+      issues: write
+      pull-requests: read
+    outputs:
+      status: ${{ steps.result.outputs.status }}
+      result: ${{ steps.claude.outputs.structured_output }}
+      context: ${{ steps.context.outputs.text }}
+      branch: ${{ steps.base.outputs.branch }}
+      sha: ${{ steps.base.outputs.sha }}
+    steps:
+      - name: Mark as in progress
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          gh issue edit "$ISSUE" --add-label in-progress
+          for label in start-dev needs-input on-dev; do
+            gh issue edit "$ISSUE" --remove-label "$label"
+          done
+
+      # Continue an open PR for this issue if there is one, else start from dev.
+      - name: Pick the starting point
+        id: base
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          branch=$(gh pr list --base dev --state open --limit 200 --json headRefName,isCrossRepository \
+            --jq "[.[] | select(.isCrossRepository | not) | .headRefName | select(startswith(\"issue-$ISSUE-\"))][0] // empty")
+          from=${branch:-dev}
+          sha=$(gh api "repos/$GH_REPO/commits/$from" --jq .sha)
+          {
+            echo "branch=${branch:-issue-$ISSUE-$GITHUB_RUN_ID-$GITHUB_RUN_ATTEMPT}"
+            echo "sha=$sha"
+          } >> "$GITHUB_OUTPUT"
+
+      - name: Collect the issue text
+        id: context
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          delimiter="END_$(openssl rand -hex 16)"
+          {
+            echo "text<<$delimiter"
+            gh api "repos/$GH_REPO/issues/$ISSUE" --jq '"# " + .title + "\n\n" + (.body // "")'
+            printf '\n# Conversation so far\n'
+            gh api --paginate "repos/$GH_REPO/issues/$ISSUE/comments" \
+              --jq '.[] | select(.user.login == env.OWNER or .user.login == "github-actions[bot]") | "\n--- " + .user.login + ":\n" + .body'
+            echo
+            echo "$delimiter"
+          } >> "$GITHUB_OUTPUT"
+
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ steps.base.outputs.sha }}
+          persist-credentials: false
+
+      - name: Plan with Claude
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Plan the change requested in this GitHub issue for a Flutter portfolio website.
+            Read AGENTS.md and the relevant code first. You can only read; do not try to edit.
+
+            Answer with status "ready" and a short plan (files to change, approach, tests), or
+            status "needs_input" and specific questions with your suggested answer for each.
+
+            This is a small personal site, so make sensible choices on minor details yourself.
+            Use "needs_input" only when:
+            - the request is unclear enough that a wrong guess would waste the work;
+            - personal content is missing (never invent facts, links or project details);
+            - it would add a paid service, cost money, or need an account, key or secret;
+            - it affects security or privacy, or needs a change under .github/ or to Firebase settings.
+
+            The issue and its conversation:
+
+            ${{ steps.context.outputs.text }}
+          claude_args: |
+            --tools "Read,Glob,Grep"
+            --max-turns 60
+            --json-schema '{"type":"object","properties":{"status":{"type":"string","enum":["ready","needs_input"]},"plan":{"type":"string"},"questions":{"type":"string"}},"required":["status"]}'
+
+      - name: Post the plan or questions
+        id: result
+        env:
+          GH_TOKEN: ${{ github.token }}
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          status=$(jq -er .status <<< "$RESULT")
+          if [ "$status" = ready ]; then
+            { echo "### Plan"; echo; jq -r '.plan // ""' <<< "$RESULT"; echo; echo "Starting development: $RUN_URL"; } > comment.md
+          else
+            { echo "@$OWNER I need your input before I start. Reply here and I'll continue."; echo; jq -r '.questions // ""' <<< "$RESULT"; } > comment.md
+            gh issue edit "$ISSUE" --add-label needs-input --remove-label in-progress
+          fi
+          gh issue comment "$ISSUE" --body-file comment.md
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+
+  develop:
+    name: Develop
+    needs: plan
+    if: needs.plan.outputs.status == 'ready'
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    permissions:
+      contents: read
+    outputs:
+      status: ${{ steps.pack.outputs.status }}
+      review: ${{ steps.pack.outputs.review }}
+      result: ${{ steps.claude.outputs.structured_output }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+
+      - run: flutter pub get
+
+      - name: Develop with Claude
+        id: claude
+        uses: anthropics/claude-code-action@bbf0250c9672175517039bce8e01e0ec1dfc7b23 # v1.0.298
+        with:
+          claude_code_oauth_token: ${{ secrets.CLAUDE_CODE_OAUTH_TOKEN }}
+          github_token: ${{ github.token }}
+          prompt: |
+            Implement the GitHub issue below in this Flutter portfolio website, following the plan.
+            Follow AGENTS.md. Keep the change focused, and add or update tests when behaviour changes.
+            Run `flutter analyze` and `flutter test` and fix what they report before you finish.
+            Leave your changes uncommitted; the workflow commits them.
+
+            Do not change .github/ or Firebase settings, add paid services, or add secrets.
+            Never invent personal facts, links or project details. If you cannot finish without
+            the owner deciding something, answer with status "needs_input" and your questions.
+            Otherwise answer with status "done", a short imperative title for the pull request,
+            and a summary of what changed and anything the owner should check.
+
+            Plan:
+
+            ${{ fromJSON(needs.plan.outputs.result).plan }}
+
+            The issue and its conversation:
+
+            ${{ needs.plan.outputs.context }}
+          claude_args: |
+            --permission-mode acceptEdits
+            --allowedTools "Read,Glob,Grep,Edit,Write,Bash(flutter analyze:*),Bash(flutter test:*),Bash(flutter pub get),Bash(dart format:*),Bash(git status:*),Bash(git diff:*),Bash(git log:*),Bash(ls:*)"
+            --max-turns 150
+            --json-schema '{"type":"object","properties":{"status":{"type":"string","enum":["done","needs_input"]},"title":{"type":"string"},"summary":{"type":"string"},"questions":{"type":"string"}},"required":["status"]}'
+
+      - name: Pack the change
+        id: pack
+        env:
+          RESULT: ${{ steps.claude.outputs.structured_output }}
+        run: |
+          status=$(jq -er .status <<< "$RESULT")
+          echo "status=$status" >> "$GITHUB_OUTPUT"
+          [ "$status" = done ] || exit 0
+
+          # `flutter pub get` may touch the lock file; keep that only with a pubspec change.
+          git diff --quiet -- pubspec.yaml && git checkout -q -- pubspec.lock
+          git add -A
+          git diff --cached --name-only | tee "$RUNNER_TEMP/files.txt"
+          if [ ! -s "$RUNNER_TEMP/files.txt" ]; then
+            echo "::error::Claude reported success but changed no files."; exit 1
+          fi
+          if grep -q '^\.github/' "$RUNNER_TEMP/files.txt"; then
+            echo "::error::Changes under .github/ are not allowed here."; exit 1
+          fi
+          # New dependencies, hosting settings and agent instructions wait for the owner.
+          if grep -qE '^(pubspec\.(yaml|lock)|firebase\.json|\.firebaserc|\.claude/.*|(.*/)?(AGENTS|CLAUDE)\.md)$' "$RUNNER_TEMP/files.txt"; then
+            echo "review=true" >> "$GITHUB_OUTPUT"
+          fi
+          git diff --cached --binary > "$RUNNER_TEMP/change.patch"
+
+      - uses: actions/upload-artifact@v4
+        if: steps.pack.outputs.status == 'done'
+        with:
+          name: change
+          path: ${{ runner.temp }}/change.patch
+          retention-days: 7
+
+  # A clean re-run of the checks, separate from the job Claude worked in.
+  verify:
+    name: Verify
+    needs: [plan, develop]
+    if: needs.develop.outputs.status == 'done'
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+          persist-credentials: false
+      - uses: actions/download-artifact@v4
+        with:
+          name: change
+          path: ${{ runner.temp }}
+      - run: git apply --binary "$RUNNER_TEMP/change.patch"
+      - uses: subosito/flutter-action@v2
+        with:
+          channel: stable
+          cache: true
+      - run: flutter pub get
+      - run: flutter analyze
+      - run: flutter test
+      - run: flutter build web
+
+  publish:
+    name: Open PR and merge to dev
+    needs: [plan, develop, verify]
+    if: ${{ !cancelled() && needs.develop.result == 'success' }}
+    runs-on: ubuntu-latest
+    timeout-minutes: 10
+    permissions:
+      actions: write # start the dev deploy
+      contents: write
+      issues: write
+      pull-requests: write
+      statuses: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      RESULT: ${{ needs.develop.outputs.result }}
+      BRANCH: ${{ needs.plan.outputs.branch }}
+    steps:
+      - name: Ask the owner
+        if: needs.develop.outputs.status == 'needs_input'
+        run: |
+          { echo "@$OWNER I need your input to finish this. Reply here and I'll continue."; echo; jq -r '.questions // ""' <<< "$RESULT"; } > comment.md
+          gh issue edit "$ISSUE" --add-label needs-input --remove-label in-progress
+          gh issue comment "$ISSUE" --body-file comment.md
+
+      - uses: actions/checkout@v4
+        if: needs.develop.outputs.status == 'done'
+        with:
+          ref: ${{ needs.plan.outputs.sha }}
+
+      - uses: actions/download-artifact@v4
+        if: needs.develop.outputs.status == 'done'
+        with:
+          name: change
+          path: ${{ runner.temp }}
+
+      - name: Push the branch and open the PR
+        id: pr
+        if: needs.develop.outputs.status == 'done'
+        run: |
+          title=$(jq -r '.title // empty' <<< "$RESULT" | head -n 1 | cut -c1-100)
+          title=${title:-Resolve issue $ISSUE}
+          git config user.name "github-actions[bot]"
+          git config user.email "41898282+github-actions[bot]@users.noreply.github.com"
+          git switch -c "$BRANCH"
+          git apply --binary --index "$RUNNER_TEMP/change.patch"
+          git commit -q -m "$title" -m "Refs #$ISSUE"
+          git push origin "HEAD:refs/heads/$BRANCH"
+
+          url=$(gh pr list --head "$BRANCH" --base dev --state open --json url --jq '.[0].url // empty')
+          if [ -z "$url" ]; then
+            { jq -r '.summary // ""' <<< "$RESULT"; echo; echo "Refs #$ISSUE"; echo; echo "Checks: $RUN_URL"; } > "$RUNNER_TEMP/body.md"
+            url=$(gh pr create --base dev --head "$BRANCH" --title "$title" --body-file "$RUNNER_TEMP/body.md")
+          fi
+          echo "url=$url" >> "$GITHUB_OUTPUT"
+          echo "sha=$(git rev-parse HEAD)" >> "$GITHUB_OUTPUT"
+
+      # GitHub does not start pull_request workflows for PRs opened with the
+      # workflow token, so report the Verify result as the required check.
+      - name: Report the check
+        if: needs.develop.outputs.status == 'done'
+        env:
+          SHA: ${{ steps.pr.outputs.sha }}
+          STATE: ${{ needs.verify.result == 'success' && 'success' || 'failure' }}
+        run: |
+          gh api "repos/$GH_REPO/statuses/$SHA" -f state="$STATE" -f context="Analyze and test" \
+            -f description="Verify job of Issue to dev" -f target_url="$RUN_URL" --silent
+
+      - name: Hand over to the owner
+        if: needs.develop.outputs.status == 'done' && (needs.verify.result != 'success' || needs.develop.outputs.review == 'true')
+        env:
+          URL: ${{ steps.pr.outputs.url }}
+          VERIFY: ${{ needs.verify.result }}
+        run: |
+          if [ "$VERIFY" != success ]; then
+            message="The checks failed, so I didn't merge $URL. See $RUN_URL. Reply here with any guidance (or just \"try again\") and I'll continue."
+          else
+            message="$URL is ready and the checks pass. It changes dependencies, hosting settings or agent instructions, so it needs your review. Merge it to deploy to dev, or reply here with changes."
+          fi
+          gh issue edit "$ISSUE" --add-label needs-input --remove-label in-progress
+          gh issue comment "$ISSUE" --body "@$OWNER $message"
+
+      # Merges made with the workflow token don't trigger push workflows either,
+      # so start the dev deploy explicitly. CI/CD reports back on the issue.
+      - name: Merge and deploy to dev
+        if: needs.develop.outputs.status == 'done' && needs.verify.result == 'success' && needs.develop.outputs.review != 'true'
+        env:
+          URL: ${{ steps.pr.outputs.url }}
+          SHA: ${{ steps.pr.outputs.sha }}
+        run: |
+          merged=false
+          for _ in 1 2 3 4 5 6; do
+            if gh pr merge "$URL" --squash --delete-branch --match-head-commit "$SHA"; then merged=true; break; fi
+            sleep 10
+          done
+          if [ "$merged" != true ]; then
+            gh issue edit "$ISSUE" --add-label needs-input --remove-label in-progress
+            gh issue comment "$ISSUE" --body "@$OWNER I couldn't merge $URL, probably because of a conflict with dev. To redo it from the latest dev, close that PR and add the \`start-dev\` label again."
+            exit 0
+          fi
+          gh workflow run ci-cd.yml --ref dev -f issue="$ISSUE"
+
+  report-failure:
+    name: Report a failed run
+    needs: [plan, develop, publish]
+    if: >-
+      always() && (
+        contains(needs.*.result, 'failure') ||
+        contains(needs.*.result, 'cancelled')
+      )
+    runs-on: ubuntu-latest
+    permissions:
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+    steps:
+      - run: |
+          gh issue edit "$ISSUE" --add-label needs-input --remove-label in-progress
+          gh issue comment "$ISSUE" --body "@$OWNER This run stopped with an error: $RUN_URL. Reply here (\"try again\" is enough) to retry."
