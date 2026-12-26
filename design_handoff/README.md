@@ -9,7 +9,7 @@ Reference pages (open in a browser, they are the visual source of truth):
 Both are plain HTML/CSS with inline styles, so exact sizes, colours and spacing can be read straight from the markup.
 Design canvas (read-only for reference): https://claude.ai/artifact/XjKuuy4kG3uyC6cmvXMZ85
 
-Do not change app behaviour that is not listed here. Keep `google_fonts`, `url_launcher`, `responsive_builder`, `scrollable_positioned_list`.
+Do not change app behaviour that is not listed here. Keep `google_fonts`, `url_launcher` and `scrollable_positioned_list`.
 
 ## 1. Look and feel
 
@@ -40,11 +40,11 @@ The old app has a light/dark toggle. The approved design is dark only. Remove th
 
 ## 2. Breakpoints
 
-Use one breakpoint system everywhere (the old app used 600/950 for sections and 760 for the app bar):
-- **phone**: width < 720 (use the phone layout, 20px side padding)
-- **desktop**: width >= 720 (centered content, `max-width: 1120`, 48px side padding)
+Reuse the shared breakpoints already in `lib/shared/widgets/responsive_layout_builder.dart` (`AppLayout`: phone < 600, tablet < 1024, desktop >= 1024). Do not add a new breakpoint system.
+- **phone** (< 600): the phone layout, 20px side padding
+- **tablet and desktop** (>= 600): the desktop layout, content centered with `max-width: 1120` and 48px side padding. It is fluid, so it just narrows on tablets. Check 600 to 1100px for overflow (the hero and the 3-column project grid must still fit; if the project grid is cramped below about 900px, drop it to 1 column there).
 
-Sizes below are given as `desktop / phone`. Content never scales with `MediaQuery` width fractions (the old code used `width * 0.015`, which made text tiny on tablets). Use fixed sizes per layout. For widths between 720 and 1120 the content simply fills the width minus padding.
+Sizes below are given as `desktop / phone`. Content never scales with `MediaQuery` width fractions (the old code used `width * 0.015`, which made text tiny on tablets). Use fixed sizes per layout. For widths between 600 and 1120 the content simply fills the width minus padding.
 
 ## 3. Page structure (single scrolling page, sections in this order)
 
@@ -75,8 +75,8 @@ Desktop: two columns, `1.25fr 1fr`, gap 64, vertically centered. Phone: single c
 - Kicker: `AI/ML BACKEND DEVELOPER · INDIA`, mono 13px, accent, letter-spacing 0.08em, margin-bottom 28 / 20
 - H1 `Shubham` newline `Joshi`: Space Grotesk 600, **112 / 52**px, line-height 0.98, letter-spacing -3.5%
 - Paragraph (margin-top 32 / 20, max-width 520): "I build things that have a positive impact on people's lives, from machine-learning backends to cross-platform apps with Flutter, Python and AWS." Inter 22 / 18px, line-height 1.5, muted
-- Buttons row (margin-top 40 / 28, gap 12, wrap): primary pill **View projects** (accent fill, on-accent text, height 48, padding 0 24, Inter 600 15px) scrolls to Projects; outlined pill **Download resume** opens the resume URL already used in `desktop_appbar.dart` (`_launchUrl`)
-- Social links row (margin-top 48 / 28, gap 28 / 20): text links GitHub, LinkedIn, X, Instagram, Inter 500 14px, text colour, 1px bottom border `outline`. Use the URLs from `lib/screens/home/home_desktop.dart` (use ONE set of URLs for both layouts; the old phone and desktop files disagree on Instagram and x.com vs twitter.com, confirm with the owner which is right)
+- Buttons row (margin-top 40 / 28, gap 12, wrap): primary pill **View projects** (accent fill, on-accent text, height 48, padding 0 24, Inter 600 15px) scrolls to Projects; outlined pill **Download resume** opens `ExternalLinks.resume`
+- Social links row (margin-top 48 / 28, gap 28 / 20): text links GitHub, LinkedIn, X, Instagram, Inter 500 14px, text colour, 1px bottom border `outline`. Use the URLs currently in `lib/features/home/presentation/` (use ONE set of URLs for both layouts; the old phone and desktop files disagree on Instagram and x.com vs twitter.com, confirm with the owner which is right)
 - Picture slot: aspect ratio **4/5** on desktop, **4/3** on phone, surface fill, 1px line border, radius 16. Placeholder label "Portrait or illustration". Owner will supply the image; until then use the existing `assets/images/darkman.svg` illustration, contained and centered, or keep the empty slot.
 
 Remove from Home: the typewriter text (`animated_text_kit`), the `4AIB.gif`, the entrance fade animations, the eye icon, and the icons8 network social icons.
@@ -93,7 +93,7 @@ Desktop: two equal columns, gap 64. Phone: stacked, gap 28.
   - Based in: `[city, country]` (placeholder, owner to fill; old site shows Nagpur, Maharashtra, India)
   - Open to: Collaboration on helpful projects
 
-The old long bio (`ConstantContent.about_string`) is intentionally shortened. Name, age and email rows from the old About are removed (email moves to Contact).
+The old long bio (`PortfolioContent.aboutDescription`) is intentionally shortened. Name, age and email rows from the old About are removed (email moves to Contact).
 
 ### 3.4 Skills
 Three group rows, each with top border `line` and a closing border at the end; padding 24 vertical.
@@ -133,21 +133,25 @@ Full-screen overlay, bg colour, 20px side padding. Top row (height 72): wordmark
 - No auto-playing carousel, no typewriter, no entrance animations required.
 - Respect `prefers-reduced-motion` (Flutter: `MediaQuery.disableAnimations`) for any scroll animation.
 
-## 5. Mapping to the current code
+## 5. Mapping to the current code (branch `codex/issue-4-architecture-refactor`)
 
-| Old file(s) | Action |
+Note: `AGENTS.md` says to preserve the existing visual design. **This task explicitly overrides that**: the visual design, content layout and interactions are being replaced as specified here. Everything else in `AGENTS.md` still applies (feature folders, snake_case, small widgets, `flutter analyze` and `flutter test`, no hand edits to generated files).
+
+| Current file(s) | Action |
 |---|---|
-| `lib/main.dart` | single dark `ThemeData` (bg, text colours above); drop the light theme and `_light` toggle |
-| `lib/navigator/page_controller.dart` | keep the scroll-to-section logic; new top bar; remove the 760 vs 600/950 mismatch |
-| `lib/widgets/appbar/*` | replace with the top bar (3.1) and phone menu overlay (3.8) |
-| `lib/screens/home/*` | replace with Hero (3.2); one responsive widget instead of `home_desktop`/`home_phone` |
-| `lib/screens/about/*`, `lib/widgets/tech.dart` | replace with About (3.3) and Skills (3.4) |
-| `lib/screens/Projects/*` | replace with the card grid (3.5); `carousel_slider` can be removed |
-| `lib/screens/contact/*`, `lib/widgets/contact_card.dart` | replace with Contact (3.6) |
-| `lib/widgets/social_icon.dart`, `lib/animation/*`, `lib/color_pallete.dart` | remove if unused afterwards |
-| `lib/constants/content.dart` | keep content in one constants file; update to the copy above |
+| `lib/shared/theme/app_theme.dart` | replace with a single dark theme built from the tokens in section 1; remove the light theme |
+| `lib/main.dart`, `lib/app/portfolio_page.dart` | drop the light/dark toggle; keep the scroll-to-section logic; use the new top bar and phone menu |
+| `lib/shared/widgets/app_bar/desktop_app_bar.dart`, `mobile_app_bar.dart` | replace with the top bar (3.1) and the phone menu overlay (3.8) instead of the narrow `Drawer` |
+| `lib/features/home/presentation/*` | replace the desktop/phone views with the Hero (3.2); keep `home_section.dart` as the responsive entry |
+| `lib/features/about/presentation/*`, `lib/shared/widgets/tech.dart` | About (3.3) plus a new Skills section (3.4, may be its own `features/skills`) |
+| `lib/features/projects/presentation/*` | card grid (3.5), remove the carousel; `carousel_slider` can then be removed from `pubspec.yaml` |
+| `lib/features/contact/presentation/*`, `lib/shared/widgets/contact_card.dart` | Contact (3.6) |
+| `lib/shared/animations/*`, `lib/shared/widgets/social_icon.dart`, `adaptive_text.dart` | remove what becomes unused (and `animated_text_kit` if nothing else uses it) |
+| `lib/shared/content/portfolio_content.dart` | keep as the single home for copy; add the new copy, the facts list and a `projects` list here |
+| `lib/shared/services/external_links.dart` | reuse `ExternalLinks.resume` and `ExternalLinks.open` for Resume, social and mailto links |
+| `lib/shared/widgets/responsive_layout_builder.dart` | keep and reuse; use `AppLayout` for phone vs desktop |
 
-Suggested structure: a `lib/theme/tokens.dart` (colours, text styles, spacing), a `lib/widgets/section.dart` (heading + container + padding), and one file per section. Build each section as a single responsive widget using `LayoutBuilder` with the 720 breakpoint.
+Suggested new shared pieces: `lib/shared/theme/tokens.dart` (colours, text styles, spacing) and `lib/shared/widgets/section_container.dart` (heading + border + padding + max width). One responsive widget per section is fine as long as phone and desktop sizes follow section 3.
 
 ## 6. Open items for the owner (do not guess)
 - Real project names, descriptions, stack tags and links
@@ -157,7 +161,7 @@ Suggested structure: a `lib/theme/tokens.dart` (colours, text styles, spacing), 
 - Whether to keep a light theme
 
 ## 7. Acceptance checklist
-- Compare against `reference/desktop.html` at 1440px and `reference/mobile.html` at 390px, and check 720 to 1100px for no overflow
+- Compare against `reference/desktop.html` at 1440px and `reference/mobile.html` at 390px, and check 600 to 1100px for no overflow
 - No text under 12px, no horizontal scroll at any width from 320
 - Hero name and both buttons are visible without scrolling at 1440x900 and 390x844
 - `flutter analyze` is clean and `flutter build web` succeeds
