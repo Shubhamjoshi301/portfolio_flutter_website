@@ -20,7 +20,7 @@ class HomeDesktop extends StatelessWidget {
 
   static const _socialLinks = [
     'https://www.facebook.com/profile.php?id=100005460554654',
-    'https://www.instagram.com/_shubham.j35_/?hl=en',
+    'https://www.instagram.com/_shubham.j35_/',
     'https://x.com/Shubham5_3',
     'https://www.linkedin.com/in/shubham-joshi-471195191/',
     'https://github.com/Shubhamjoshi301',

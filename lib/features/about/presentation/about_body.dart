@@ -30,7 +30,6 @@ class AboutBody extends StatelessWidget {
     ];
     const details = [
       ('Name', 'Shubham Joshi'),
-      ('Age', '21'),
       ('Email', 'joshishubham0301@gmail.com'),
       ('From', 'Nagpur, Maharashtra, India.'),
     ];
