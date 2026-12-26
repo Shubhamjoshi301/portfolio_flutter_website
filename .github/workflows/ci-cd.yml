@@ -5,6 +5,15 @@ on:
     branches: [dev, main]
   push:
     branches: [dev, main]
+  # Started by issue-to-dev.yml after it merges a PR into dev.
+  workflow_dispatch:
+    inputs:
+      issue:
+        description: Issue to report the dev deploy on
+        required: false
+
+permissions:
+  contents: read
 
 # Cancel superseded runs on the same ref, but never cancel a running deploy.
 concurrency:
@@ -30,7 +39,7 @@ jobs:
   deploy-dev:
     name: Deploy to dev
     needs: quality
-    if: github.event_name == 'push' && github.ref == 'refs/heads/dev'
+    if: github.event_name != 'pull_request' && github.ref == 'refs/heads/dev'
     runs-on: ubuntu-latest
     environment: dev
     steps:
@@ -47,11 +56,61 @@ jobs:
       # A named preview channel gives dev a stable URL without a second Firebase
       # project. Each deploy refreshes the 30-day expiry.
       - name: Deploy to Firebase Hosting (dev channel)
-        uses: w9jds/firebase-action@master
+        uses: w9jds/firebase-action@1e119a521bc08f3473e7c7b882df84924449f283 # v16.0.1
         with:
           args: hosting:channel:deploy dev --expires 30d
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+
+  report-dev:
+    name: Report the dev deploy
+    needs: [quality, deploy-dev]
+    if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.issue != ''
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
+      ISSUE: ${{ inputs.issue }}
+      OWNER: ${{ github.repository_owner }}
+      RESULT: ${{ needs.deploy-dev.result }}
+      RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: |
+          if [ "$RESULT" = success ]; then
+            gh issue comment "$ISSUE" --body "@$OWNER This is on the dev site; the preview link is in $RUN_URL. To release it, approve and merge the open dev to main PR. If something is off, comment here and add the \`in-development\` label again."
+          else
+            bash .github/scripts/status.sh "$ISSUE" blocked
+            gh issue comment "$ISSUE" --body "@$OWNER The change was merged to dev but the deploy failed: $RUN_URL. Re-run the failed jobs there, then add the \`on-dev\` label."
+          fi
+
+  # Keeps one dev to main PR open. The bot opens it so that the owner can approve it.
+  release-pr:
+    name: Open the release PR
+    needs: deploy-dev
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      pull-requests: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+    steps:
+      - run: |
+          open=$(gh pr list --base main --head dev --state open --json url --jq '.[0].url // empty')
+          ahead=$(gh api "repos/$GH_REPO/compare/main...dev" --jq .ahead_by)
+          if [ -z "$open" ] && [ "$ahead" -gt 0 ]; then
+            gh pr create --base main --head dev --title "Release dev to production" \
+              --body "Everything on dev that is not live yet. Check the dev site, then approve and merge with a merge commit. The live deploy then waits for approval on the production environment."
+          fi
 
   deploy-prod:
     name: Deploy to production
@@ -71,8 +130,37 @@ jobs:
       - run: flutter build web
 
       - name: Deploy to Firebase Hosting (live)
-        uses: w9jds/firebase-action@master
+        uses: w9jds/firebase-action@1e119a521bc08f3473e7c7b882df84924449f283 # v16.0.1
         with:
           args: deploy --only hosting
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+
+  # Closes the issues that this release put live.
+  close-released:
+    name: Close released issues
+    needs: deploy-prod
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: |
+          # Issues that reached dev after the release was merged aren't live yet.
+          released=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA" --jq .commit.committer.date)
+          for issue in $(gh issue list --state open --label on-dev --limit 200 --json number --jq '.[].number'); do
+            since=$(gh api --paginate "repos/$GH_REPO/issues/$issue/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "on-dev") | .created_at' | tail -n 1)
+            [[ "$since" < "$released" ]] || continue
+            bash .github/scripts/status.sh "$issue" done
+            gh issue close "$issue" --comment "This is live."
+          done
