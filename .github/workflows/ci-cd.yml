@@ -68,23 +68,28 @@ jobs:
     if: always() && github.event_name == 'workflow_dispatch' && github.ref == 'refs/heads/dev' && inputs.issue != ''
     runs-on: ubuntu-latest
     permissions:
+      contents: read
       issues: write
     env:
       GH_TOKEN: ${{ github.token }}
       GH_REPO: ${{ github.repository }}
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
       ISSUE: ${{ inputs.issue }}
       OWNER: ${{ github.repository_owner }}
       RESULT: ${{ needs.deploy-dev.result }}
       RUN_URL: ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}
     steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
       - run: |
           if [ "$RESULT" = success ]; then
-            gh issue edit "$ISSUE" --add-label on-dev --remove-label in-progress
-            gh issue comment "$ISSUE" --body "@$OWNER This is on the dev site; the preview link is in $RUN_URL. To release it, approve and merge the open dev to main PR. If something is off, reopen this issue, comment, and add \`start-dev\` again."
-            gh issue close "$ISSUE"
+            gh issue comment "$ISSUE" --body "@$OWNER This is on the dev site; the preview link is in $RUN_URL. To release it, approve and merge the open dev to main PR. If something is off, comment here and add the \`in-development\` label again."
           else
-            gh issue edit "$ISSUE" --add-label needs-input --remove-label in-progress
-            gh issue comment "$ISSUE" --body "@$OWNER The change was merged to dev but the deploy failed: $RUN_URL. Re-run the failed jobs there."
+            bash .github/scripts/status.sh "$ISSUE" blocked
+            gh issue comment "$ISSUE" --body "@$OWNER The change was merged to dev but the deploy failed: $RUN_URL. Re-run the failed jobs there, then add the \`on-dev\` label."
           fi
 
   # Keeps one dev to main PR open. The bot opens it so that the owner can approve it.
@@ -130,3 +135,32 @@ jobs:
           args: deploy --only hosting
         env:
           FIREBASE_TOKEN: ${{ secrets.FIREBASE_TOKEN }}
+
+  # Closes the issues that this release put live.
+  close-released:
+    name: Close released issues
+    needs: deploy-prod
+    runs-on: ubuntu-latest
+    permissions:
+      contents: read
+      issues: write
+    env:
+      GH_TOKEN: ${{ github.token }}
+      GH_REPO: ${{ github.repository }}
+      PROJECT_TOKEN: ${{ secrets.PROJECT_TOKEN }}
+      PROJECT_NUMBER: ${{ vars.PROJECT_NUMBER }}
+    steps:
+      - uses: actions/checkout@v4
+        with:
+          sparse-checkout: .github/scripts
+          persist-credentials: false
+      - run: |
+          # Issues that reached dev after the release was merged aren't live yet.
+          released=$(gh api "repos/$GH_REPO/commits/$GITHUB_SHA" --jq .commit.committer.date)
+          for issue in $(gh issue list --state open --label on-dev --limit 200 --json number --jq '.[].number'); do
+            since=$(gh api --paginate "repos/$GH_REPO/issues/$issue/events" \
+              --jq '.[] | select(.event == "labeled" and .label.name == "on-dev") | .created_at' | tail -n 1)
+            [[ "$since" < "$released" ]] || continue
+            bash .github/scripts/status.sh "$issue" done
+            gh issue close "$issue" --comment "This is live."
+          done

@@ -2,25 +2,39 @@
 
 | Step | Who |
 |---|---|
-| Create an issue, review it, add the `start-dev` label | Owner |
+| Open an issue | Anyone |
+| Review it and add the `in-development` label | Owner |
 | Plan, develop, run the checks, open a PR into `dev`, merge it, deploy to dev | Automated |
-| Answer questions when the issue is labelled `needs-input` | Owner |
+| If the issue becomes `blocked`: reply on it, then add `in-development` again | Owner |
 | Keep a "Release dev to production" PR open from `dev` to `main` | Automated |
 | Approve and merge the release PR (use a merge commit) | Owner |
 | Approve the waiting live deploy in GitHub Actions | Owner |
+| Close the released issues | Automated |
 
 The workflows are `.github/workflows/issue-to-dev.yml` and `ci-cd.yml`.
 
 ## Labels
 
-- `start-dev`: set by the owner to approve an issue. A GitHub Projects status can't start a workflow, so a label is used.
-- `in-progress`: Claude is working on it.
-- `needs-input`: waiting for the owner. Any reply from the owner on the issue continues the work.
-- `on-dev`: deployed to the dev site. The issue is closed; reopen it and add `start-dev` again if it needs more work.
+- `in-development`: added by the owner to approve an issue and start work.
+- `blocked`: Claude needs an answer, a review or a retry. The comment on the issue says which.
+- `on-dev`: merged to `dev`. A comment follows when the deploy finishes. For more changes, comment and add `in-development` again.
+
+Setting one of these removes the others.
+
+## Project board (optional)
+
+The labels are the status; the card on the board follows them. Dragging a card does not start anything, because GitHub Actions can't be triggered by a personal project board. To connect a board:
+
+1. Give its Status field these options: `Todo`, `In development`, `Blocked`, `On dev`, `Done`.
+2. Set the repository variable `PROJECT_NUMBER` to the number in the board's URL.
+3. Add the secret `PROJECT_TOKEN`: a classic personal access token with only the `project` scope. Fine-grained tokens can't reach personal boards.
+4. In the board's own workflow settings, turn on "Auto-add to project" so that new issues appear in `Todo`.
+
+Without this, everything else still works.
 
 ## Limits
 
-- Only issues opened by the repository owner run, and only the owner's labels and comments count.
+- Only the owner's label starts work. Claude gets the issue text as it was at that moment, and only the owner's comments.
 - Claude asks first about unclear requests, missing personal content, anything with a cost, and security or privacy.
 - PRs that change dependencies, Firebase settings or agent instructions are left for the owner to merge.
 - Changes under `.github/` are refused. Make those by hand.
