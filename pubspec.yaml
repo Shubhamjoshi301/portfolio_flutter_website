@@ -37,7 +37,6 @@ dependencies:
   animated_text_kit: ^4.2.1
   url_launcher: ^6.1.2
   google_fonts: ^9.0.0
-  responsive_builder: ^0.7.1
   scrollable_positioned_list: ^0.3.2
   flutter_svg: ^2.1.0
   carousel_slider: ^5.0.0
