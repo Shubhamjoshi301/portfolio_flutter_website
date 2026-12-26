@@ -23,32 +23,36 @@ class ContactDesktop extends StatelessWidget {
             children: [
               const SectionHeading(title: 'Contacts', number: '03'),
               const SizedBox(height: 44),
-              Row(
-                crossAxisAlignment: CrossAxisAlignment.stretch,
-                children: const [
-                  Expanded(
-                    child: ContactCard(
-                      icon: Icons.home_outlined,
-                      title: 'Location',
-                      detail: 'Nagpur, Maharashtra, India.',
+              // The section lives in an unbounded-height scroll list, so the
+              // stretched cards need an intrinsic height to resolve against.
+              IntrinsicHeight(
+                child: Row(
+                  crossAxisAlignment: CrossAxisAlignment.stretch,
+                  children: const [
+                    Expanded(
+                      child: ContactCard(
+                        icon: Icons.home_outlined,
+                        title: 'Location',
+                        detail: 'Nagpur, Maharashtra, India.',
+                      ),
                     ),
-                  ),
-                  SizedBox(width: 20),
-                  Expanded(
-                    child: ContactCard(
-                      icon: Icons.call_outlined,
-                      title: 'Phone',
+                    SizedBox(width: 20),
+                    Expanded(
+                      child: ContactCard(
+                        icon: Icons.call_outlined,
+                        title: 'Phone',
+                      ),
                     ),
-                  ),
-                  SizedBox(width: 20),
-                  Expanded(
-                    child: ContactCard(
-                      icon: Icons.email_outlined,
-                      title: 'Email',
-                      detail: 'joshishubham0301@gmail.com',
+                    SizedBox(width: 20),
+                    Expanded(
+                      child: ContactCard(
+                        icon: Icons.email_outlined,
+                        title: 'Email',
+                        detail: 'joshishubham0301@gmail.com',
+                      ),
                     ),
-                  ),
-                ],
+                  ],
+                ),
               ),
             ],
           ),
