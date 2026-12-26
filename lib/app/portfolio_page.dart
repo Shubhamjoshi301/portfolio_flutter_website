@@ -1,3 +1,4 @@
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
 import 'package:portfolio/features/about/presentation/about_section.dart';
 import 'package:portfolio/features/contact/presentation/contact_section.dart';
@@ -5,6 +6,7 @@ import 'package:portfolio/features/home/presentation/home_section.dart';
 import 'package:portfolio/features/projects/presentation/projects_section.dart';
 import 'package:portfolio/shared/widgets/app_bar/desktop_app_bar.dart';
 import 'package:portfolio/shared/widgets/app_bar/mobile_app_bar.dart';
+import 'package:portfolio/shared/theme/app_theme.dart';
 import 'package:portfolio/shared/widgets/responsive_layout_builder.dart';
 import 'package:scrollable_positioned_list/scrollable_positioned_list.dart';
 
@@ -30,8 +32,6 @@ class _PortfolioPageState extends State<PortfolioPage> {
 
   @override
   Widget build(BuildContext context) {
-    final screenSize = MediaQuery.of(context).size;
-
     return LayoutBuilder(
       builder: (context, constraints) {
         final isDesktop =
@@ -40,26 +40,32 @@ class _PortfolioPageState extends State<PortfolioPage> {
         return Scaffold(
           appBar: isDesktop
               ? PreferredSize(
-                  preferredSize: Size(screenSize.width, 1000),
+                  preferredSize: const Size.fromHeight(72),
                   child: DesktopAppBar(
                     itemScrollController: _itemScrollController,
                     onThemeToggle: widget.onThemeToggle,
                   ),
                 )
               : AppBar(
+                  toolbarHeight: 72,
                   backgroundColor: Theme.of(context).colorScheme.primary,
-                  title: const Text(
+                  title: Text(
                     '<Shubham/>',
-                    style: TextStyle(
-                      fontFamily: 'Brittany',
-                      fontSize: 25,
-                      fontWeight: FontWeight.w400,
+                    style: GoogleFonts.spaceGrotesk(
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                      color: Theme.of(context).colorScheme.secondary,
                     ),
                   ),
                   actions: [
                     IconButton(
                       onPressed: widget.onThemeToggle,
-                      icon: const Icon(Icons.dark_mode),
+                      icon: Icon(
+                        Theme.of(context).brightness == Brightness.dark
+                            ? Icons.light_mode_outlined
+                            : Icons.dark_mode_outlined,
+                        color: PortfolioColors.accentFor(context),
+                      ),
                       tooltip: 'Toggle theme',
                     ),
                   ],
@@ -67,9 +73,8 @@ class _PortfolioPageState extends State<PortfolioPage> {
           drawer: isDesktop
               ? null
               : MobileAppBar(itemScrollController: _itemScrollController),
-          body: Container(
+          body: ColoredBox(
             color: Theme.of(context).colorScheme.primary,
-            height: screenSize.height,
             child: ScrollablePositionedList.builder(
               itemCount: _sections.length,
               itemBuilder: (context, index) => _sections[index],

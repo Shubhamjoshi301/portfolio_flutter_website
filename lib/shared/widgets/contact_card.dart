@@ -1,56 +1,98 @@
+import 'package:google_fonts/google_fonts.dart';
 import 'package:material_ui/material_ui.dart';
+import 'package:portfolio/shared/theme/app_theme.dart';
 
 class ContactCard extends StatefulWidget {
   final IconData icon;
-  final bool isPhone;
-  const ContactCard({super.key, required this.icon, required this.isPhone});
+  final String title;
+  final String? detail;
+
+  const ContactCard({
+    super.key,
+    required this.icon,
+    required this.title,
+    this.detail,
+  });
+
   @override
   State<ContactCard> createState() => _ContactCardState();
 }
 
 class _ContactCardState extends State<ContactCard> {
-  bool isHovered = false;
+  bool _isHovered = false;
+
   @override
   Widget build(BuildContext context) {
-    double width = MediaQuery.of(context).size.width;
-    // double height = MediaQuery.of(context).size.height;
+    final foreground = Theme.of(context).colorScheme.secondary;
+    final surface = Theme.of(context).colorScheme.surface;
+    final accent = PortfolioColors.accentFor(context);
+
     return MouseRegion(
-      onExit: (details) {
-        setState(() {
-          isHovered = false;
-          debugPrint(details.toString());
-          debugPrint(isHovered.toString());
-        });
-      },
-      onHover: (details) {
-        setState(() {
-          isHovered = true;
-          debugPrint(isHovered.toString());
-        });
-      },
-      child: Container(
-        margin: const EdgeInsets.symmetric(horizontal: 20),
-        width: widget.isPhone ? width * 0.65 : width / 4.4,
-        height: widget.isPhone ? 150 : width / 7,
-        padding: EdgeInsets.all(width * 0.02),
+      onEnter: (_) => setState(() => _isHovered = true),
+      onExit: (_) => setState(() => _isHovered = false),
+      child: AnimatedContainer(
+        duration: const Duration(milliseconds: 180),
+        constraints: const BoxConstraints(minHeight: 112),
+        padding: const EdgeInsets.all(20),
         decoration: BoxDecoration(
+          color: surface,
           borderRadius: BorderRadius.circular(20),
-          color: Theme.of(
-            context,
-          ).colorScheme.primary.withBlue(50).withRed(50).withGreen(50),
-          boxShadow: isHovered
-              ? const [
+          border: Border.all(
+            color: _isHovered ? accent : Theme.of(context).colorScheme.outline,
+          ),
+          boxShadow: _isHovered
+              ? [
                   BoxShadow(
-                    color: Colors.red,
-                    offset: Offset(0, 2),
-                    spreadRadius: 1,
-                    blurRadius: 20,
-                    blurStyle: BlurStyle.normal,
+                    color: accent.withValues(alpha: 0.12),
+                    blurRadius: 24,
+                    offset: const Offset(0, 6),
                   ),
                 ]
-              : [],
+              : const [],
         ),
-        child: Icon(widget.icon, size: width / 12, color: Colors.red),
+        child: Row(
+          children: [
+            Container(
+              width: 52,
+              height: 52,
+              decoration: BoxDecoration(
+                color: accent.withValues(alpha: 0.12),
+                borderRadius: BorderRadius.circular(16),
+              ),
+              child: Icon(widget.icon, color: accent, size: 24),
+            ),
+            const SizedBox(width: 16),
+            Expanded(
+              child: Column(
+                mainAxisAlignment: MainAxisAlignment.center,
+                crossAxisAlignment: CrossAxisAlignment.start,
+                children: [
+                  Text(
+                    widget.title,
+                    style: GoogleFonts.spaceGrotesk(
+                      color: foreground,
+                      fontSize: 20,
+                      fontWeight: FontWeight.w600,
+                    ),
+                  ),
+                  if (widget.detail != null) ...[
+                    const SizedBox(height: 4),
+                    Text(
+                      widget.detail!,
+                      style: GoogleFonts.inter(
+                        color: Theme.of(
+                          context,
+                        ).textTheme.bodyMedium?.color?.withValues(alpha: 0.72),
+                        fontSize: 14,
+                        height: 1.4,
+                      ),
+                    ),
+                  ],
+                ],
+              ),
+            ),
+          ],
+        ),
       ),
     );
   }
