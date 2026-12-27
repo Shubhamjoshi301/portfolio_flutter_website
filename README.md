@@ -1,16 +1,36 @@
-# portfolio
+# Portfolio
 
-A new Flutter project.
+A responsive Flutter portfolio website.
 
-## Getting Started
+## Project structure
 
-This project is a starting point for a Flutter application.
+```text
+lib/
+  app/                         App-level page composition
+  features/
+    about/presentation/        About section and responsive views
+    contact/presentation/      Contact section and responsive views
+    home/presentation/         Home section and responsive views
+    projects/presentation/     Projects section and responsive views
+  shared/
+    animations/                Reusable animation widgets
+    content/                   Static portfolio copy
+    services/                  External platform integrations
+    theme/                     App theme definitions
+    widgets/                   Reusable UI and app bars
+```
 
-A few resources to get you started if this is your first Flutter project:
+Keep feature UI inside its feature. Put reusable presentation pieces and app-wide concerns in `shared/`. Add domain or data modules when a feature has logic or data access that belongs there. External integrations should be called through small shared services rather than directly from feature widgets. This repository currently has no server-side backend; if one is introduced, keep it in a separate top-level `backend/` directory.
 
-- [Lab: Write your first Flutter app](https://flutter.dev/docs/get-started/codelab)
-- [Cookbook: Useful Flutter samples](https://flutter.dev/docs/cookbook)
+See [AGENTS.md](AGENTS.md) for project conventions and implementation guidance.
 
-For help getting started with Flutter, view our
-[online documentation](https://flutter.dev/docs), which offers tutorials,
-samples, guidance on mobile development, and a full API reference.
+## Development
+
+Use Flutter to get dependencies, run the app, and check the code:
+
+```sh
+flutter pub get
+flutter run
+flutter analyze
+flutter test
+```
